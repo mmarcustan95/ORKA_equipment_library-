@@ -160,7 +160,10 @@ async def chat_stream(request: ChatRequest):
     def lines():
         yield json.dumps({"sources": jsonable_encoder(sources)}) + "\n"
         try:
-            for chunk in _gemini_client().models.generate_content_stream(model=CHAT_MODEL, contents=full_prompt):
+            # Keep the client referenced for the whole stream: the request is sent lazily on first
+            # iteration, and an unreferenced Client is garbage-collected and closes its HTTP session.
+            client = _gemini_client()
+            for chunk in client.models.generate_content_stream(model=CHAT_MODEL, contents=full_prompt):
                 if chunk.text:
                     yield json.dumps({"delta": chunk.text}) + "\n"
         except Exception as e:
