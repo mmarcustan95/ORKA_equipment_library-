@@ -100,7 +100,7 @@ export default function App() {
                       <MessageAvatar className="size-8 self-start text-xs font-semibold text-primary group-has-data-[slot=message-footer]/message:translate-y-0">AI</MessageAvatar>
                       <MessageContent>
                         <Bubble variant="ghost">
-                          <BubbleContent className="animate-pulse text-muted-foreground">Thinkingâ€¦</BubbleContent>
+                          <BubbleContent className="animate-pulse text-muted-foreground">Thinking{"…"}</BubbleContent>
                         </Bubble>
                       </MessageContent>
                     </Message>
@@ -140,7 +140,7 @@ export default function App() {
               >
                 <PaperclipIcon />
               </InputGroupButton>
-              <InputGroupText className="text-xs">Knowledge base first Â· Shift+Enter for new line</InputGroupText>
+              <InputGroupText className="text-xs">Knowledge base first {"·"} Shift+Enter for new line</InputGroupText>
               <InputGroupButton
                 type="submit"
                 variant="default"
@@ -210,7 +210,7 @@ function ChatMessage({ msg }: { msg: Msg }) {
                   >
                     <span className={`size-1.5 rounded-full ${s.source_type === "entry" ? "bg-primary" : "bg-emerald-500"}`} />
                     {s.equipment_system}
-                    {s.phase && <span className="text-muted-foreground">Â· {s.phase}</span>}
+                    {s.phase && <span className="text-muted-foreground">{"·"} {s.phase}</span>}
                   </span>
                 ))}
               </div>

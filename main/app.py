@@ -63,25 +63,20 @@ async def library_page():
     return FileResponse("main/public/index.html")
 
 
-# React chat UI built from chat-ui/ (`npm run build`); falls back to the legacy page if not built.
-_REACT_CHAT = "main/public/assistant/index.html"
-
-
-def _chat_page_path() -> str:
-    from pathlib import Path
-    return _REACT_CHAT if Path(_REACT_CHAT).exists() else "main/public/chat.html"
+# React chat UI, built from chat-ui/ with `npm run build`.
+_CHAT_PAGE = "main/public/assistant/index.html"
 
 
 @app.get("/assistant")
 async def chat_page():
     """Serve the AI chat page."""
-    return FileResponse(_chat_page_path())
+    return FileResponse(_CHAT_PAGE)
 
 
 @app.get("/chat")
 async def chat_page_alias():
     """Serve the AI chat page at the documented /chat route."""
-    return FileResponse(_chat_page_path())
+    return FileResponse(_CHAT_PAGE)
 
 
 @app.get("/entries", response_model=List[ValidationEntry], tags=["Entries"])
