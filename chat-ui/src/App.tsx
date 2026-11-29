@@ -1,4 +1,4 @@
-﻿import { useMemo, useState } from "react"
+﻿import { useEffect, useMemo, useState } from "react"
 import { StreamingText } from "@/components/streaming-text"
 import Markdown from "react-markdown"
 import { ArrowUpIcon, PaperclipIcon } from "lucide-react"
@@ -23,7 +23,7 @@ import {
 
 // Mirrors SourceReference in main/models.py
 type Source = { source_type: "entry" | "document"; equipment_system: string; phase?: string }
-type Msg = { id: number; role: "user" | "assistant" | "error"; text: string; sources?: Source[]; streaming?: boolean }
+type Msg = { id: number; role: "user" | "assistant" | "error"; text: string; sources?: Source[]; streaming?: boolean; live?: boolean }
 
 // POST /chat/stream sends newline-delimited JSON: {"sources"} first, then {"delta"} chunks, or {"error"}.
 type StreamLine = { sources?: Source[]; delta?: string; error?: string }
@@ -83,7 +83,7 @@ export default function App() {
           text += line.delta
           if (!started) {
             started = true // first text replaces the "Thinking..." row
-            setMessages((m) => [...m, { id, role: "assistant", text, sources, streaming: true }])
+            setMessages((m) => [...m, { id, role: "assistant", text, sources, streaming: true, live: true }])
           } else {
             update((msg) => ({ ...msg, text }))
           }
@@ -121,7 +121,7 @@ export default function App() {
         </a>
       </header>
 
-      <main className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col px-4">
+      <main className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col px-4 sm:px-8">
         <div className="py-5">
           <h1 className="text-xl font-semibold">AI Assistant</h1>
           <p className="text-sm text-muted-foreground">
@@ -203,17 +203,24 @@ export default function App() {
   )
 }
 
-// Live text while the answer streams in; rendered Markdown once it's complete.
-function StreamingAnswer({ text }: { text: string }) {
+// Gemini sends a few large chunks, so pace the reveal word by word like the assistant-ui demo,
+// then swap to rendered Markdown once the stream is done and every word is shown.
+const WORD_MS = 40
+
+function StreamingAnswer({ text, streaming }: { text: string; streaming: boolean }) {
   const segments = useMemo(() => [{ text }], [text])
-  return (
-    <StreamingText
-      segments={segments}
-      count={text.split(" ").length}
-      streaming
-      className="min-h-0 max-w-none whitespace-pre-wrap"
-    />
-  )
+  const total = useMemo(() => text.split(" ").length, [text])
+  const [count, setCount] = useState(0)
+
+  useEffect(() => {
+    if (count >= total) return
+    // One word per tick; if far behind (a big chunk just landed), catch up faster.
+    const timer = setTimeout(() => setCount((c) => Math.min(total, c + Math.max(1, Math.floor((total - c) / 25)))), WORD_MS)
+    return () => clearTimeout(timer)
+  }, [count, total])
+
+  if (!streaming && count >= total) return <Markdown>{text}</Markdown>
+  return <StreamingText segments={segments} count={count} streaming className="min-h-0 max-w-none whitespace-pre-wrap" />
 }
 
 function ChatMessage({ msg }: { msg: Msg }) {
@@ -235,7 +242,11 @@ function ChatMessage({ msg }: { msg: Msg }) {
       <MessageContent>
         <Bubble variant={isError ? "destructive" : "ghost"}>
           <BubbleContent className="prose-chat">
-            {msg.streaming ? <StreamingAnswer text={msg.text} /> : <Markdown>{msg.text}</Markdown>}
+            {msg.live ? (
+              <StreamingAnswer text={msg.text} streaming={!!msg.streaming} />
+            ) : (
+              <Markdown>{msg.text}</Markdown>
+            )}
           </BubbleContent>
         </Bubble>
         {msg.sources && msg.sources.length > 0 && (
