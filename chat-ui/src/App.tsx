@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState } from "react"
+﻿import { useMemo, useState } from "react"
 import { StreamingText } from "@/components/streaming-text"
 import Markdown from "react-markdown"
 import { ArrowUpIcon, PaperclipIcon } from "lucide-react"
@@ -23,7 +23,24 @@ import {
 
 // Mirrors SourceReference in main/models.py
 type Source = { source_type: "entry" | "document"; equipment_system: string; phase?: string }
-type Msg = { id: number; role: "user" | "assistant" | "error"; text: string; sources?: Source[]; animate?: boolean }
+type Msg = { id: number; role: "user" | "assistant" | "error"; text: string; sources?: Source[]; streaming?: boolean }
+
+// POST /chat/stream sends newline-delimited JSON: {"sources"} first, then {"delta"} chunks, or {"error"}.
+type StreamLine = { sources?: Source[]; delta?: string; error?: string }
+
+async function* readLines(res: Response): AsyncGenerator<StreamLine> {
+  const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader()
+  let buf = ""
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buf += value
+    const lines = buf.split("\n")
+    buf = lines.pop()!
+    for (const line of lines) if (line.trim()) yield JSON.parse(line)
+  }
+  if (buf.trim()) yield JSON.parse(buf)
+}
 
 const GREETING: Msg = {
   id: 0,
@@ -44,25 +61,52 @@ export default function App() {
     setInput("")
     setPending(true)
     setMessages((m) => [...m, { id: nextId++, role: "user", text: query }])
+
+    const id = nextId++
+    const update = (fn: (msg: Msg) => Msg) => setMessages((m) => m.map((msg) => (msg.id === id ? fn(msg) : msg)))
+    let sources: Source[] = []
+    let started = false
+    let text = ""
+
     try {
-      const res = await fetch("/chat", {
+      const res = await fetch("/chat/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ query }),
       })
       if (!res.ok) throw new Error(`Server error ${res.status}`)
-      const data = await res.json()
-      setMessages((m) => [...m, { id: nextId++, role: "assistant", text: data.answer, sources: data.sources, animate: true }])
+
+      for await (const line of readLines(res)) {
+        if (line.sources) sources = line.sources
+        if (line.error) throw new Error(line.error)
+        if (line.delta) {
+          text += line.delta
+          if (!started) {
+            started = true // first text replaces the "Thinking..." row
+            setMessages((m) => [...m, { id, role: "assistant", text, sources, streaming: true }])
+          } else {
+            update((msg) => ({ ...msg, text }))
+          }
+        }
+      }
+      if (!started) throw new Error("Empty response")
+      update((msg) => ({ ...msg, streaming: false }))
     } catch (err) {
       console.error(err)
-      setMessages((m) => [
-        ...m,
-        { id: nextId++, role: "error", text: "Failed to reach the AI. Check that the server is running." },
-      ])
+      if (started) {
+        update((msg) => ({ ...msg, text: `${text}\n\n_Answer interrupted: the connection to the AI failed._`, streaming: false }))
+      } else {
+        setMessages((m) => [
+          ...m,
+          { id, role: "error", text: "Failed to reach the AI. Check that the server is running." },
+        ])
+      }
     } finally {
       setPending(false)
     }
   }
+
+  const waiting = pending && messages[messages.length - 1]?.role === "user"
 
   return (
     <div className="flex h-screen flex-col">
@@ -94,7 +138,7 @@ export default function App() {
                     <ChatMessage msg={m} />
                   </MessageScrollerItem>
                 ))}
-                {pending && (
+                {waiting && (
                   <MessageScrollerItem messageId="pending">
                     <Message>
                       <MessageAvatar className="size-8 self-start text-xs font-semibold text-primary group-has-data-[slot=message-footer]/message:translate-y-0">AI</MessageAvatar>
@@ -159,21 +203,17 @@ export default function App() {
   )
 }
 
-// /chat returns the whole answer at once, so reveal it word by word, then swap to rendered Markdown.
-// ponytail: client-side reveal; drive `count` from a real token stream if /chat starts streaming.
-function AnimatedAnswer({ text }: { text: string }) {
+// Live text while the answer streams in; rendered Markdown once it's complete.
+function StreamingAnswer({ text }: { text: string }) {
   const segments = useMemo(() => [{ text }], [text])
-  const total = useMemo(() => text.split(" ").length, [text])
-  const [count, setCount] = useState(0)
-
-  useEffect(() => {
-    const step = Math.max(1, Math.ceil(total / 100)) // caps the reveal at ~3s for long answers
-    const timer = setInterval(() => setCount((c) => Math.min(total, c + step)), 30)
-    return () => clearInterval(timer)
-  }, [total])
-
-  if (count >= total) return <Markdown>{text}</Markdown>
-  return <StreamingText segments={segments} count={count} streaming className="min-h-0 max-w-none whitespace-pre-wrap" />
+  return (
+    <StreamingText
+      segments={segments}
+      count={text.split(" ").length}
+      streaming
+      className="min-h-0 max-w-none whitespace-pre-wrap"
+    />
+  )
 }
 
 function ChatMessage({ msg }: { msg: Msg }) {
@@ -195,7 +235,7 @@ function ChatMessage({ msg }: { msg: Msg }) {
       <MessageContent>
         <Bubble variant={isError ? "destructive" : "ghost"}>
           <BubbleContent className="prose-chat">
-            {msg.animate ? <AnimatedAnswer text={msg.text} /> : <Markdown>{msg.text}</Markdown>}
+            {msg.streaming ? <StreamingAnswer text={msg.text} /> : <Markdown>{msg.text}</Markdown>}
           </BubbleContent>
         </Bubble>
         {msg.sources && msg.sources.length > 0 && (

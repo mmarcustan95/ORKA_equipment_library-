@@ -902,9 +902,9 @@ npm run build   # writes main/public/assistant/; commit the result
 
 ### What the Page Does
 
-- Sends user questions to `POST /chat`.
+- Sends user questions to `POST /chat/stream`.
 - Shows user messages as bubbles on the right.
-- Reveals each new AI answer word by word, then renders it as Markdown.
+- Shows the AI answer live as Gemini generates it, then renders it as Markdown once complete.
 - Shows a "Thinking…" indicator while waiting.
 - Lists sources under each answer in a collapsible row (gold dot: ORKA knowledge base entry; green dot: uploaded document).
 - Enter sends; Shift+Enter adds a new line.
@@ -1026,7 +1026,8 @@ When a user asks:
 
 The app does this:
 
-1. The assistant page (`chat-ui/src/App.tsx`) sends the query to `POST /chat`.
+1. The assistant page (`chat-ui/src/App.tsx`) sends the query to `POST /chat/stream`.
+   (`POST /chat` does the same but returns the whole answer as one JSON object.)
 2. `app.py` receives the query.
 3. `embed_text(query)` converts the query to a 768-number embedding.
 4. `search_entries(...)` searches structured validation lessons.
@@ -1039,7 +1040,8 @@ The app does this:
 11. Gemini receives the context and the user question.
 12. Gemini writes the answer.
 13. The backend returns the answer plus sources.
-14. The assistant page displays the answer and its sources.
+14. The backend streams the answer back as newline-delimited JSON: a `{"sources": [...]}` line first, then `{"delta": "..."}` lines as Gemini produces text (or `{"error": "..."}` if generation fails part-way).
+15. The assistant page shows the text as it arrives, then the sources.
 
 This is why an uploaded PowerPoint can influence the AI answer.
 
