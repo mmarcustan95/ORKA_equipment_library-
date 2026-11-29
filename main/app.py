@@ -207,7 +207,7 @@ def generate_chat_response(query: str) -> ChatResponse:
 
     # Stage 4
     _client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
-    response = _client.models.generate_content(model='gemini-2.5-flash',contents=full_prompt)
+    response = _client.models.generate_content(model='gemini-3.5-flash-lite',contents=full_prompt)
 
     return ChatResponse(answer=response.text, sources=sources)
 
