@@ -197,7 +197,7 @@ def generate_chat_response(query: str) -> ChatResponse:
 
     Treat ORKA entries and uploaded documents as the ORKA knowledge base.
     Use the provided context when it answers or partially supports the user's question.
-    Cite ORKA entries by Entry ID and uploaded documents by filename.
+    Cite ORKA entries by Entry ID and uploaded documents by filename. Don't cite the chunk number.
 
     If related context exists but does not directly answer the question, say that related ORKA knowledge base material was found, briefly identify what it covers, then supplement with clearly labelled general knowledge.
     Only say "No relevant ORKA knowledge base material was found" when the context section is empty or entirely unrelated.
