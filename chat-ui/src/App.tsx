@@ -1,4 +1,5 @@
-import { useState } from "react"
+import { useEffect, useMemo, useState } from "react"
+import { StreamingText } from "@/components/streaming-text"
 import Markdown from "react-markdown"
 import { ArrowUpIcon, PaperclipIcon } from "lucide-react"
 
@@ -22,7 +23,7 @@ import {
 
 // Mirrors SourceReference in main/models.py
 type Source = { source_type: "entry" | "document"; equipment_system: string; phase?: string }
-type Msg = { id: number; role: "user" | "assistant" | "error"; text: string; sources?: Source[] }
+type Msg = { id: number; role: "user" | "assistant" | "error"; text: string; sources?: Source[]; animate?: boolean }
 
 const GREETING: Msg = {
   id: 0,
@@ -51,7 +52,7 @@ export default function App() {
       })
       if (!res.ok) throw new Error(`Server error ${res.status}`)
       const data = await res.json()
-      setMessages((m) => [...m, { id: nextId++, role: "assistant", text: data.answer, sources: data.sources }])
+      setMessages((m) => [...m, { id: nextId++, role: "assistant", text: data.answer, sources: data.sources, animate: true }])
     } catch (err) {
       console.error(err)
       setMessages((m) => [
@@ -158,6 +159,23 @@ export default function App() {
   )
 }
 
+// /chat returns the whole answer at once, so reveal it word by word, then swap to rendered Markdown.
+// ponytail: client-side reveal; drive `count` from a real token stream if /chat starts streaming.
+function AnimatedAnswer({ text }: { text: string }) {
+  const segments = useMemo(() => [{ text }], [text])
+  const total = useMemo(() => text.split(" ").length, [text])
+  const [count, setCount] = useState(0)
+
+  useEffect(() => {
+    const step = Math.max(1, Math.ceil(total / 100)) // caps the reveal at ~3s for long answers
+    const timer = setInterval(() => setCount((c) => Math.min(total, c + step)), 30)
+    return () => clearInterval(timer)
+  }, [total])
+
+  if (count >= total) return <Markdown>{text}</Markdown>
+  return <StreamingText segments={segments} count={count} streaming className="min-h-0 max-w-none whitespace-pre-wrap" />
+}
+
 function ChatMessage({ msg }: { msg: Msg }) {
   if (msg.role === "user") {
     return (
@@ -177,7 +195,7 @@ function ChatMessage({ msg }: { msg: Msg }) {
       <MessageContent>
         <Bubble variant={isError ? "destructive" : "ghost"}>
           <BubbleContent className="prose-chat">
-            <Markdown>{msg.text}</Markdown>
+            {msg.animate ? <AnimatedAnswer text={msg.text} /> : <Markdown>{msg.text}</Markdown>}
           </BubbleContent>
         </Bubble>
         {msg.sources && msg.sources.length > 0 && (
